@@ -72,19 +72,18 @@ export function canUseQuickEntry(): boolean {
   return quickEntrySettingsCall('getSettings') !== undefined
 }
 
+/** Read the main-process snapshot without replacing it with renderer defaults. */
+export async function readQuickEntrySettings(): Promise<QuickEntryStatus | undefined> {
+  try {
+    return await quickEntrySettingsCall('getSettings')?.()
+  } catch {
+    return undefined
+  }
+}
+
 /** Read the live registration state into the store (Settings mount). */
 export async function loadQuickEntrySettings(): Promise<void> {
-  const getSettings = quickEntrySettingsCall('getSettings')
-
-  if (!getSettings) {
-    return
-  }
-
-  try {
-    applyStatus(await getSettings())
-  } catch {
-    // A failed read leaves the store as-is; the row keeps its last known copy.
-  }
+  applyStatus(await readQuickEntrySettings())
 }
 
 /**

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { I18nProvider } from '@/i18n'
@@ -95,6 +96,52 @@ describe('Keyboard Shortcuts page search', () => {
     fireEvent.change(field, { target: { value: '' } })
 
     expect(screen.getByText('Open settings')).toBeTruthy()
+  })
+})
+
+describe('Quick Entry in Keyboard Shortcuts', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function renderQuickEntryPage() {
+    return render(
+      <MemoryRouter>
+        <I18nProvider configClient={null} initialLocale="en">
+          <KeybindSettings />
+        </I18nProvider>
+      </MemoryRouter>
+    )
+  }
+
+  it('finds the configured Quick Entry chord and links to the existing editor', async () => {
+    const { promise, resolve: resolveSettings } = Promise.withResolvers<{
+      enabled: boolean
+      error: null
+      registered: boolean
+      shortcut: string
+    }>()
+    const getSettings = vi.fn(() => promise)
+    vi.stubGlobal('hermesDesktop', { quickEntry: { getSettings } })
+    renderQuickEntryPage()
+
+    fireEvent.change(screen.getByPlaceholderText('Search shortcuts…'), { target: { value: 'quick' } })
+
+    const link = screen.getByRole('link', { name: /Quick Entry shortcut/i })
+    expect(within(link).queryByText('CommandOrControl+Shift+Space')).toBeNull()
+    resolveSettings({ enabled: true, error: null, registered: true, shortcut: 'Control+Shift+Space' })
+    expect(await within(link).findByText('Control+Shift+Space')).toBeTruthy()
+    const destination = new URL(link.getAttribute('href')!, 'https://example.com')
+    expect(destination.searchParams.get('tab')).toBe('config:advanced')
+    expect(destination.searchParams.get('page')).toBe('desktop')
+    expect(destination.searchParams.get('setting')).toBe('advanced.quick-entry-shortcut')
+  })
+
+  it('does not offer the native shortcut without its bridge', () => {
+    vi.stubGlobal('hermesDesktop', {})
+    renderQuickEntryPage()
+
+    fireEvent.change(screen.getByPlaceholderText('Search shortcuts…'), { target: { value: 'quick' } })
+
+    expect(screen.queryByRole('link', { name: /Quick Entry shortcut/i })).toBeNull()
   })
 })
 

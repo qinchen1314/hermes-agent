@@ -32,6 +32,7 @@ import { usePortalShell } from '@/store/shell-variant'
 
 import { HudModifierSettings } from './hud-modifier-settings'
 import { SettingsBreadcrumbContext, SettingsContent } from './primitives'
+import { QuickEntryShortcutResult } from './quick-entry-shortcut-result'
 import { ScreenshotSettings } from './screenshot-settings'
 import { SettingsCard, SettingsDisclosure, SettingsFooter, SettingsGroup, SettingsOverview } from './settings-card'
 import { SETTING_IDS, settingSearchTargets } from './settings-manifest'
@@ -171,6 +172,8 @@ function ShortcutSettings({ includeScreenshot }: { includeScreenshot: boolean })
           />
         )}
 
+        {searchState.quickEntry && <QuickEntryShortcutResult label={searchState.quickEntry.label} />}
+
         {isSearching && !searchState.pageHasMatches && <SettingsPageSearchEmpty query={query} />}
 
         {/* The desktop gestures Figma does not draw (HUD, screenshot) fold under Advanced so the page
@@ -224,10 +227,8 @@ function matchShortcuts(
   return { actions, nested: actions.length > 0 || readonly.length > 0, primary, readonly }
 }
 
-/** The desktop gestures live in the redesign's folded Advanced card, not in
- *  the shortcut lists: match their manifest copy and keywords ("HUD",
- *  "screenshot", "modifier", "tap", …) so a hit there is not dropped. */
-function gestureSearchMatches(
+/** Match separate native settings by their existing manifest copy and keywords. */
+function nativeShortcutMatches(
   targets: ReturnType<typeof settingSearchTargets>,
   needle: string,
   isSearching: boolean
@@ -244,7 +245,12 @@ function gestureSearchMatches(
     )
   }
 
-  return { hud: matches(SETTING_IDS.keybinds.hudModifier), screenshot: matches(SETTING_IDS.keybinds.screenshot) }
+  const quickEntry = targets.find(row => row.id === SETTING_IDS.advanced.quickEntryShortcut)
+  return {
+    hud: matches(SETTING_IDS.keybinds.hudModifier),
+    quickEntry: matches(SETTING_IDS.advanced.quickEntryShortcut) ? quickEntry : undefined,
+    screenshot: matches(SETTING_IDS.keybinds.screenshot)
+  }
 }
 
 /** Everything the Keyboard Shortcuts page derives from its live query. */
@@ -268,21 +274,22 @@ function useShortcutSearch({
   t: Translations
 }) {
   const matched = matchShortcuts(actionList, primaryActions, t.keybinds.actions, needle)
-  const gestureTargets = useMemo(
-    () => settingSearchTargets(t, redesign, locale).filter(target => target.view === 'keybinds'),
+  const nativeTargets = useMemo(
+    () => settingSearchTargets(t, redesign, locale),
     [locale, redesign, t]
   )
-  const gesture = gestureSearchMatches(gestureTargets, needle, isSearching)
+  const gesture = nativeShortcutMatches(nativeTargets, needle, isSearching)
   // Both gestures need the desktop bridge; a browser tab has neither, so no empty Advanced.
   const showAdvanced = redesign && Boolean(window.hermesDesktop?.hudModifier || window.hermesDesktop?.screenshot)
   const advancedMatches = showAdvanced && (!isSearching || gesture.hud || gesture.screenshot)
   const shortcutMatches = matched.primary.length > 0 || matched.nested
   const pageHasMatches =
-    shortcutMatches || advancedMatches || (includeScreenshot && (!isSearching || gesture.screenshot))
+    shortcutMatches || advancedMatches || Boolean(gesture.quickEntry) || (includeScreenshot && (!isSearching || gesture.screenshot))
 
   return {
     hudMatches: gesture.hud,
     pageHasMatches,
+    quickEntry: gesture.quickEntry,
     screenshotMatches: gesture.screenshot,
     shortcutMatches,
     showAdvanced,
